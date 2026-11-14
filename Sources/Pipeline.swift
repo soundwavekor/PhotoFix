@@ -254,6 +254,10 @@ enum Develop {
             ])
         }
 
+        if !s.skinNeutral {
+            img = SkinTone.apply(img, s, scale: scale)
+        }
+
         if !s.lut.isEmpty {
             img = LUTLibrary.apply(img, id: s.lut, amount: s.lutAmount / 100)
         }

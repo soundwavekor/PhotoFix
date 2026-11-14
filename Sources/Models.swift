@@ -196,6 +196,13 @@ struct DevelopSettings: Codable, Equatable {
     var lut = ""
     var lutAmount = 100.0
 
+    // Skin-aware portrait retouch (applied only where skin is detected by colour).
+    var skinSmooth = 0.0   // soften skin texture / blemishes
+    var skinEven = 0.0     // even out blotchy skin (reduce redness/saturation variance)
+    var skinTone = 0.0     // cooler (−) ↔ warmer (+) skin
+    var skinBright = 0.0   // darken (−) ↔ brighten (+) skin
+    var skinNeutral: Bool { skinSmooth == 0 && skinEven == 0 && skinTone == 0 && skinBright == 0 }
+
     var isDefault: Bool { self == DevelopSettings() }
     var hslNeutral: Bool {
         hslHue.allSatisfy { $0 == 0 } && hslSat.allSatisfy { $0 == 0 } && hslLum.allSatisfy { $0 == 0 }

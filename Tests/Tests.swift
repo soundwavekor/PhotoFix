@@ -31,6 +31,7 @@ final class T {
         testExportColorSpace()
         testExportNaming()
         testDevelopSettings()
+        testSkinMask()
 
         print("")
         if T.failures == 0 {
@@ -162,5 +163,36 @@ final class T {
         let stripped = d.withoutRawStage
         T.ok(stripped.exposure == 0 && stripped.temperature == 0 && stripped.tint == 0, "RAW 단계 값 제거")
         T.ok(d.lut == "" && d.lutAmount == 100, "LUT 기본값")
+        T.ok(DevelopSettings().skinNeutral, "피부 기본값은 skinNeutral")
+        var k = DevelopSettings(); k.skinSmooth = 30
+        T.ok(!k.skinNeutral, "피부 값 변경 후 non-neutral")
+    }
+
+    // MARK: Skin mask
+
+    static func testSkinMask() {
+        T.section("피부 마스크 선택성")
+        func mean(_ r: Double, _ g: Double, _ b: Double) -> Int {
+            let img = CIImage(cgImage: Renderer.blank(CGSize(width: 6, height: 6), fill: CGColor(red: r, green: g, blue: b, alpha: 1)))
+            let mask = img.applyingFilter("CIColorCubeWithColorSpace", parameters: [
+                "inputCubeDimension": SkinCube.size, "inputCubeData": SkinCube.data, "inputColorSpace": Renderer.colorSpace])
+            let cg = Renderer.cgImage(mask, rect: img.extent)!
+            let c = Renderer.makeContext(CGSize(width: 6, height: 6))!
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: 6, height: 6))
+            let p = c.data!.assumingMemoryBound(to: UInt8.self)
+            return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3
+        }
+        T.ok(mean(0.86, 0.66, 0.54) > 150, "피부색 → 마스크 밝음")
+        T.ok(mean(0.45, 0.60, 0.90) < 20, "하늘색 → 마스크 어두움")
+        T.ok(mean(0.30, 0.55, 0.25) < 20, "초록잎 → 마스크 어두움")
+        // 피부 보정이 비피부(하늘)는 바꾸지 않는다
+        let sky = Layer(name: "하늘", image: Renderer.blank(CGSize(width: 6, height: 6), fill: CGColor(red: 0.45, green: 0.6, blue: 0.9, alpha: 1)))
+        let dev = DevelopSettings.make { $0.skinTone = 60; $0.skinBright = 40; $0.skinSmooth = 50 }
+        let before = sky.image
+        let after = PhotoDocument.renderFinal(layers: [sky], size: CGSize(width: 6, height: 6), settings: dev, maxEdge: nil)!
+        let c1 = Renderer.makeContext(CGSize(width: 6, height: 6))!; c1.draw(before, in: CGRect(x: 0, y: 0, width: 6, height: 6))
+        let c2 = Renderer.makeContext(CGSize(width: 6, height: 6))!; c2.draw(after, in: CGRect(x: 0, y: 0, width: 6, height: 6))
+        let a = c1.data!.assumingMemoryBound(to: UInt8.self), b = c2.data!.assumingMemoryBound(to: UInt8.self)
+        T.ok(abs(Int(a[0]) - Int(b[0])) <= 2 && abs(Int(a[2]) - Int(b[2])) <= 2, "피부 보정이 하늘은 그대로 둠")
     }
 }

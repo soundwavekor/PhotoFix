@@ -430,7 +430,21 @@ struct DevelopPanel: View {
                         info: "모든 색의 진하기를 똑같이 바꿉니다.")
                 }
             }
+            skinCard
             if !simple { bandCard }
+        }
+    }
+
+    /// Portrait retouch that only affects skin-coloured areas.
+    private var skinCard: some View {
+        PanelSection(title: "피부톤", symbol: "person.crop.circle") {
+            Text("사람 피부로 보이는 부분만 골라서 보정해요. 인물 사진에 쓰세요.")
+                .font(.system(size: 10.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+            adj("매끄럽게", \.skinSmooth, 0...100, format: "%.0f", info: "피부의 잡티·주름·질감을 부드럽게 합니다. 너무 높이면 인형처럼 보일 수 있어요.")
+            adj("톤 고르게", \.skinEven, 0...100, format: "%.0f", info: "붉은 기와 얼룩덜룩함을 줄여 피부색을 고르게 만듭니다.")
+            adj("따뜻하게", \.skinTone, -100...100, gradient: [.blue, .white, .orange],
+                info: "피부를 더 혈색 좋고 따뜻하게(오른쪽) 또는 차갑게(왼쪽) 합니다.")
+            adj("밝기", \.skinBright, -100...100, info: "피부만 밝게(오른쪽) 또는 어둡게(왼쪽) 합니다.")
         }
     }
 
