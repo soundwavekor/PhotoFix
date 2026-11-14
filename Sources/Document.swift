@@ -12,10 +12,20 @@ final class PhotoDocument: ObservableObject, Identifiable {
     @Published var rating = 0
     @Published var flag = 0   // -1 reject, 0 none, 1 pick
     @Published var develop = DevelopSettings() {
-        didSet { if develop != oldValue { scheduleRender() } }
+        didSet {
+            if develop != oldValue { scheduleRender(); if tracksEdits { AppState.shared.scheduleSave() } }
+        }
     }
     @Published var layers: [Layer] = [] {
-        didSet { layersVersion &+= 1; scheduleRender() }
+        didSet {
+            layersVersion &+= 1
+            scheduleRender()
+            if tracksEdits {
+                hasDestructiveEdits = true
+                needsSidecarSave = true
+                AppState.shared.scheduleSave()
+            }
+        }
     }
     @Published var selectedLayerID: UUID?
     @Published var canvasSize: CGSize = .zero
@@ -34,6 +44,12 @@ final class PhotoDocument: ObservableObject, Identifiable {
 
     var moveOffset: CGSize = .zero
     private(set) var isLoaded = false
+    /// Destructive (pixel/layer) edits have been made, so the layer state must be saved as a sidecar.
+    private(set) var hasDestructiveEdits = false
+    /// The sidecar is out of date and should be rewritten by the next autosave.
+    var needsSidecarSave = false
+    /// False until the initial image is in place, so loading a photo is not mistaken for an edit.
+    private var tracksEdits = false
     private var layersVersion = 0
     private var base: (version: Int, raw: RawKey?, image: CIImage)?
     private var undoStack: [Snapshot] = []
@@ -66,6 +82,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
         self.layers = [layer]
         self.selectedLayerID = layer.id
         self.info = [("크기", "\(Int(size.width)) × \(Int(size.height))")]
+        self.tracksEdits = true
         scheduleRender()
     }
 
@@ -149,6 +166,20 @@ final class PhotoDocument: ObservableObject, Identifiable {
         guard !isLoaded, !isLoading, let url else { return }
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async {
+            // A saved sidecar (brush/heal/text/crop/layer edits) takes priority over the original.
+            if let restored = Project.load(for: url) {
+                DispatchQueue.main.async {
+                    self.isLoading = false
+                    self.isLoaded = true
+                    self.canvasSize = restored.size
+                    self.develop = restored.develop
+                    self.selectedLayerID = restored.selected ?? restored.layers.last?.id
+                    self.layers = restored.layers
+                    self.hasDestructiveEdits = true
+                    self.tracksEdits = true
+                }
+                return
+            }
             // RAW files are decoded at full resolution (no pixel cap) through CIRAWFilter.
             var raw = RawSource.isRaw(url) ? RawSource(url: url) : nil
             var img = raw?.defaultRender().map(Renderer.normalize)
@@ -166,8 +197,16 @@ final class PhotoDocument: ObservableObject, Identifiable {
                 }
                 self.selectedLayerID = layer.id
                 self.layers = [layer]
+                self.tracksEdits = true
             }
         }
+    }
+
+    /// An immutable copy of the current layer state for the autosave thread. Main-thread only.
+    func editSnapshot() -> Project.Snapshot? {
+        guard let url, isLoaded, hasDestructiveEdits else { return nil }
+        return Project.Snapshot(source: url, layers: layers, size: canvasSize,
+                                selected: selectedLayerID, develop: develop)
     }
 
     // MARK: Rendering
@@ -230,7 +269,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
 
     /// Full-quality render used by export. Safe to call off the main thread.
     static func renderFinal(layers: [Layer], size: CGSize, settings: DevelopSettings, maxEdge: CGFloat?,
-                            raw: (source: RawSource, layerID: UUID)? = nil) -> CGImage? {
+                            raw: (source: RawSource, layerID: UUID)? = nil,
+                            colorSpace: CGColorSpace? = nil) -> CGImage? {
         let scale = maxEdge.map { min(1, $0 / max(size.width, size.height)) } ?? 1
         let rect = CGRect(x: 0, y: 0, width: max(1, floor(size.width * scale)), height: max(1, floor(size.height * scale)))
         var settings = settings
@@ -241,6 +281,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
         }
         let comp = Renderer.composite(layers, size: size, scale: scale, override: override).cropped(to: rect)
         let out = Develop.apply(comp, settings, scale: scale)
+        if let colorSpace { return Renderer.cgImage(out, rect: rect, colorSpace: colorSpace) }
         return Renderer.cgImage(out, rect: rect)
     }
 

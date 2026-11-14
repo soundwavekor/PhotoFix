@@ -1,0 +1,166 @@
+import Foundation
+import CoreGraphics
+import CoreImage
+import AppKit
+
+// Standalone regression tests for PhotoFix's pure logic (no Xcode/SPM needed).
+// Run with ./test.sh — it compiles the app sources (minus App.swift) together with this file.
+
+// MARK: - Tiny assert framework
+
+final class T {
+    static var failures = 0
+    static var checks = 0
+
+    static func ok(_ cond: Bool, _ msg: String) {
+        checks += 1
+        if cond { print("  ✓ \(msg)") } else { failures += 1; print("  ✗ \(msg)") }
+    }
+    static func near(_ a: Double, _ b: Double, _ tol: Double, _ msg: String) {
+        ok(abs(a - b) <= tol, "\(msg)  (\(String(format: "%.4f", a)) ≈ \(String(format: "%.4f", b)))")
+    }
+    static func section(_ name: String) { print("▶ \(name)") }
+}
+
+@main struct Runner {
+    static func main() {
+        testHSLRoundTrip()
+        testCubeParser()
+        testLUTApply()
+        testProjectRoundTrip()
+        testExportColorSpace()
+        testExportNaming()
+        testDevelopSettings()
+
+        print("")
+        if T.failures == 0 {
+            print("✅ 전체 통과: \(T.checks)개 검사")
+            exit(0)
+        } else {
+            print("❌ 실패 \(T.failures) / \(T.checks)")
+            exit(1)
+        }
+    }
+
+    // MARK: HSL
+
+    static func testHSLRoundTrip() {
+        T.section("HSL 왕복 변환")
+        let colors: [(Double, Double, Double)] = [(0.8, 0.2, 0.3), (0.1, 0.6, 0.9), (0.5, 0.5, 0.5), (0, 0, 0), (1, 1, 1), (0.3, 0.7, 0.2)]
+        for (r, g, b) in colors {
+            let (h, s, l) = HSLCube.rgbToHsl(r, g, b)
+            let (r2, g2, b2) = HSLCube.hslToRgb(h, s, l)
+            T.near(r2, r, 0.002, "R 보존")
+            T.near(g2, g, 0.002, "G 보존")
+            T.near(b2, b, 0.002, "B 보존")
+        }
+    }
+
+    // MARK: .cube parser
+
+    static func testCubeParser() {
+        T.section(".cube 파서")
+        // 3D 항등 큐브 (크기 2)
+        var s = "TITLE \"id\"\nLUT_3D_SIZE 2\n"
+        for b in 0..<2 { for g in 0..<2 { for r in 0..<2 { s += "\(r) \(g) \(b)\n" } } }
+        if let (size, rgb) = try? LUTLibrary.parseCube(Data(s.utf8)) {
+            T.ok(size == 2, "3D 크기 파싱")
+            T.ok(rgb.count == 2 * 2 * 2 * 3, "3D 값 개수")
+            T.near(Double(rgb[0]), 0, 0.001, "첫 샘플 (0,0,0)")
+            T.near(Double(rgb[rgb.count - 1]), 1, 0.001, "끝 샘플 (1,1,1)")
+        } else { T.ok(false, "3D 큐브 파싱 실패") }
+
+        // 1D 큐브 → 3D로 확장
+        let oneD = "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n"
+        if let (size, _) = try? LUTLibrary.parseCube(Data(oneD.utf8)) {
+            T.ok(size == LUTLibrary.cubeSize, "1D → 3D 확장 크기")
+        } else { T.ok(false, "1D 큐브 파싱 실패") }
+
+        // DOMAIN이 선언된 큐브도 파싱되는지
+        var dom = "LUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n"
+        for b in 0..<2 { for g in 0..<2 { for r in 0..<2 { dom += "\(r) \(g) \(b)\n" } } }
+        T.ok((try? LUTLibrary.parseCube(Data(dom.utf8))) != nil, "DOMAIN 선언 큐브 파싱")
+
+        // 잘못된 파일은 거부
+        T.ok((try? LUTLibrary.parseCube(Data("hello\n1 2\n".utf8))) == nil, "깨진 파일 거부")
+        T.ok((try? LUTLibrary.parseCube(Data("LUT_3D_SIZE 2\n0 0 0\n".utf8))) == nil, "값 부족 큐브 거부")
+    }
+
+    // MARK: LUT application
+
+    static func testLUTApply() {
+        T.section("LUT 적용")
+        let img = CIImage(cgImage: Renderer.blank(CGSize(width: 8, height: 8), fill: CGColor(red: 0.6, green: 0.3, blue: 0.2, alpha: 1)))
+        // amount 0 이면 원본 그대로 (항등)
+        let zero = LUTLibrary.apply(img, id: "trix", amount: 0)
+        T.ok(zero === img, "강도 0은 원본 반환")
+        // 흑백 LUT는 R=G=B 로 만든다
+        let mono = LUTLibrary.apply(img, id: "trix", amount: 1)
+        if let cg = Renderer.cgImage(mono, rect: img.extent),
+           let ctx = Renderer.makeContext(CGSize(width: cg.width, height: cg.height)) {
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            let p = ctx.data!.assumingMemoryBound(to: UInt8.self)
+            T.ok(abs(Int(p[0]) - Int(p[1])) <= 2 && abs(Int(p[1]) - Int(p[2])) <= 2, "흑백 LUT는 회색(R≈G≈B)")
+        } else { T.ok(false, "흑백 LUT 렌더 실패") }
+        // 없는 id 는 원본
+        T.ok(LUTLibrary.apply(img, id: "존재안함", amount: 1) === img, "없는 LUT는 원본 반환")
+    }
+
+    // MARK: Project persistence
+
+    static func testProjectRoundTrip() {
+        T.section("편집 영속화 (레이어 저장/복원)")
+        let src = URL(fileURLWithPath: "/tmp/photofix-자가테스트-\(UUID().uuidString).jpg")
+        let size = CGSize(width: 24, height: 18)
+        var l1 = Layer(name: "오버레이", image: Renderer.blank(size, fill: CGColor(red: 0, green: 0, blue: 1, alpha: 1)))
+        l1.opacity = 0.4; l1.blend = .screen
+        let dev = DevelopSettings.make { $0.contrast = 10; $0.lut = "portra"; $0.lutAmount = 70 }
+        let snap = Project.Snapshot(source: src, layers: [Layer(name: "배경", image: Renderer.blank(size, fill: .white)), l1],
+                                    size: size, selected: l1.id, develop: dev)
+        T.ok(Project.save(snap), "사이드카 저장")
+        T.ok(Project.exists(for: src), "사이드카 존재")
+        if let r = Project.load(for: src) {
+            T.ok(r.layers.count == 2, "레이어 수 보존")
+            T.near(r.layers[1].opacity, 0.4, 0.001, "불투명도 보존")
+            T.ok(r.layers[1].blend == .screen, "블렌드 보존")
+            T.ok(r.selected == l1.id, "선택 레이어 보존")
+            T.ok(r.develop.lut == "portra" && r.develop.contrast == 10, "보정값 보존")
+        } else { T.ok(false, "사이드카 복원 실패") }
+        Project.delete(for: src)
+        T.ok(!Project.exists(for: src), "삭제 확인")
+    }
+
+    // MARK: Export color space
+
+    static func testExportColorSpace() {
+        T.section("내보내기 색 프로파일")
+        let layer = Layer(name: "배경", image: Renderer.blank(CGSize(width: 10, height: 10), fill: CGColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1)))
+        let dev = DevelopSettings.make { $0.vibrance = 30 }
+        let sRGB = PhotoDocument.renderFinal(layers: [layer], size: CGSize(width: 10, height: 10), settings: dev, maxEdge: nil)
+        T.ok(sRGB?.colorSpace?.name == CGColorSpace.sRGB as CFString, "기본은 sRGB 태그")
+        let p3cs = CGColorSpace(name: CGColorSpace.displayP3)!
+        let p3 = PhotoDocument.renderFinal(layers: [layer], size: CGSize(width: 10, height: 10), settings: dev, maxEdge: nil, colorSpace: p3cs)
+        T.ok(p3?.colorSpace?.name == CGColorSpace.displayP3 as CFString, "P3 선택 시 P3 태그")
+    }
+
+    // MARK: Export naming
+
+    static func testExportNaming() {
+        T.section("내보내기 파일명 중복 처리")
+        let out = ExportNaming.dedupe(["사진", "사진", "풍경", "사진", "풍경"])
+        T.ok(out == ["사진", "사진-2", "풍경", "사진-3", "풍경-2"], "중복에 -2, -3 … 부여 (\(out.joined(separator: ", ")))")
+    }
+
+    // MARK: Develop settings
+
+    static func testDevelopSettings() {
+        T.section("보정 설정")
+        T.ok(DevelopSettings().isDefault, "기본값은 isDefault")
+        var d = DevelopSettings(); d.exposure = 1
+        T.ok(!d.isDefault, "변경 후 non-default")
+        d.temperature = 20; d.tint = 5
+        let stripped = d.withoutRawStage
+        T.ok(stripped.exposure == 0 && stripped.temperature == 0 && stripped.tint == 0, "RAW 단계 값 제거")
+        T.ok(d.lut == "" && d.lutAmount == 100, "LUT 기본값")
+    }
+}

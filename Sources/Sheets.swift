@@ -4,6 +4,25 @@ import CoreImage
 
 // MARK: - Export
 
+/// Makes a list of export file names unique by appending -2, -3 … to duplicates.
+enum ExportNaming {
+    static func dedupe(_ names: [String]) -> [String] {
+        var used = Set<String>()
+        var out: [String] = []
+        for name in names {
+            var base = name
+            if used.contains(base) {
+                var n = 2
+                while used.contains("\(base)-\(n)") { n += 1 }
+                base = "\(base)-\(n)"
+            }
+            used.insert(base)
+            out.append(base)
+        }
+        return out
+    }
+}
+
 struct ExportSheet: View {
     @EnvironmentObject var state: AppState
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +30,8 @@ struct ExportSheet: View {
     @State private var format: ExportFormat = .jpeg
     @State private var quality = 0.9
     @State private var maxEdge = 0
+    @State private var colorProfile = 0   // 0 sRGB, 1 Display P3
+    @State private var includeMetadata = true
     @State private var progress: Double?
     @State private var message: String?
 
@@ -36,6 +57,11 @@ struct ExportSheet: View {
                 Picker("긴 변 크기", selection: $maxEdge) {
                     ForEach(sizes, id: \.self) { Text($0 == 0 ? "원본" : "\($0) px").tag($0) }
                 }
+                Picker("색 프로파일", selection: $colorProfile) {
+                    Text("sRGB (표준·웹)").tag(0)
+                    Text("Display P3 (광색역)").tag(1)
+                }
+                Toggle("촬영 정보(날짜·카메라·GPS) 포함", isOn: $includeMetadata)
             }
             if let progress {
                 ProgressView(value: progress)
@@ -73,11 +99,8 @@ struct ExportSheet: View {
             panel.canCreateDirectories = true
             panel.prompt = "이 폴더로 내보내기"
             guard panel.runModal() == .OK, let dir = panel.url else { return }
-            var used = Set<String>()
-            for d in docs {
-                var base = (d.name as NSString).deletingPathExtension
-                while used.contains(base) { base += "_1" }
-                used.insert(base)
+            let bases = ExportNaming.dedupe(docs.map { ($0.name as NSString).deletingPathExtension })
+            for (d, base) in zip(docs, bases) {
                 targets.append((d, dir.appendingPathComponent(base + "." + format.ext)))
             }
         }
@@ -89,6 +112,8 @@ struct ExportSheet: View {
         }
         let edge: CGFloat? = maxEdge == 0 ? nil : CGFloat(maxEdge)
         let fmt = format, q = quality
+        let outSpace: CGColorSpace? = colorProfile == 1 ? CGColorSpace(name: CGColorSpace.displayP3) : nil
+        let wantMeta = includeMetadata
         progress = 0
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = 0
@@ -108,8 +133,9 @@ struct ExportSheet: View {
                         layers = [Layer(name: "배경", image: img)]
                         size = CGSize(width: img.width, height: img.height)
                     }
-                    if let layers, let out = PhotoDocument.renderFinal(layers: layers, size: size, settings: job.settings, maxEdge: edge, raw: raw),
-                       Renderer.write(out, to: job.url, format: fmt, quality: q) {
+                    let meta = (wantMeta ? job.source.flatMap { Renderer.sourceMetadata(from: $0) } : nil)
+                    if let layers, let out = PhotoDocument.renderFinal(layers: layers, size: size, settings: job.settings, maxEdge: edge, raw: raw, colorSpace: outSpace),
+                       Renderer.write(out, to: job.url, format: fmt, quality: q, metadata: meta) {
                         ok += 1
                     }
                 }

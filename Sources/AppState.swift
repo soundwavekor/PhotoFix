@@ -68,19 +68,63 @@ final class AppState: ObservableObject {
     func step(_ delta: Int) {
         let list = visiblePhotos
         guard !list.isEmpty else { return }
-        let idx = list.firstIndex { $0.id == currentID } ?? 0
-        let next = min(list.count - 1, max(0, idx + delta))
+        let next: Int
+        if let idx = list.firstIndex(where: { $0.id == currentID }) {
+            next = min(list.count - 1, max(0, idx + delta))
+        } else {
+            // Current photo is filtered out of view: move to the near end in the step direction.
+            next = delta >= 0 ? 0 : list.count - 1
+        }
         currentID = list[next].id
     }
 
     func setRating(_ doc: PhotoDocument, _ r: Int) {
         doc.rating = r
         objectWillChange.send()
+        scheduleSave()
     }
 
     func setFlag(_ doc: PhotoDocument, _ f: Int) {
         doc.flag = f
         objectWillChange.send()
+        scheduleSave()
+    }
+
+    // MARK: Autosave
+    //
+    // Develop edits, ratings and flags are written to the catalog, and destructive layer edits to
+    // per-photo sidecars, a short moment after the last change — so a crash or force-quit loses at
+    // most the last couple of seconds instead of the whole session.
+
+    private var saveWork: DispatchWorkItem?
+
+    func scheduleSave() {
+        saveWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.performSave() }
+        saveWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+    }
+
+    private func performSave() {
+        saveCatalog()
+        // Encode and write sidecars off the main thread; capture snapshots here on main.
+        let snaps = photos.compactMap { doc -> Project.Snapshot? in
+            guard doc.needsSidecarSave, let s = doc.editSnapshot() else { return nil }
+            doc.needsSidecarSave = false
+            return s
+        }
+        guard !snaps.isEmpty else { return }
+        Renderer.queue.async { snaps.forEach { Project.save($0) } }
+    }
+
+    /// Flushes everything synchronously (called on quit, when a background task may not finish).
+    func flushSaves() {
+        saveWork?.cancel()
+        saveCatalog()
+        for doc in photos where doc.needsSidecarSave {
+            if let s = doc.editSnapshot() { Project.save(s) }
+            doc.needsSidecarSave = false
+        }
     }
 
     func zoomBy(_ factor: CGFloat) { zoom = min(32, max(0.1, zoom * factor)) }
@@ -146,6 +190,7 @@ final class AppState: ObservableObject {
     func remove(_ doc: PhotoDocument) {
         guard let idx = photos.firstIndex(where: { $0.id == doc.id }) else { return }
         photos.remove(at: idx)
+        if let url = doc.url { Project.delete(for: url) }
         if currentID == doc.id { currentID = photos.isEmpty ? nil : photos[min(idx, photos.count - 1)].id }
         saveCatalog()
     }

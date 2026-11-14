@@ -49,6 +49,11 @@ enum Renderer {
         context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: colorSpace)
     }
 
+    /// Like `cgImage`, but encodes into a chosen output colour space (used by export).
+    static func cgImage(_ image: CIImage, rect: CGRect, colorSpace cs: CGColorSpace) -> CGImage? {
+        context.createCGImage(image, from: rect, format: .RGBA8, colorSpace: cs)
+    }
+
     static let extendedColorSpace = CGColorSpace(name: CGColorSpace.extendedSRGB)!
 
     /// Renders to a 16-bit float bitmap that keeps values outside 0…1 (RAW highlight headroom).
@@ -117,19 +122,39 @@ enum Renderer {
         return Histogram(r: norm(r), g: norm(g), b: norm(b), l: norm(l), mean: mean, low: low, high: high)
     }
 
-    static func write(_ image: CGImage, to url: URL, format: ExportFormat, quality: Double) -> Bool {
+    static func write(_ image: CGImage, to url: URL, format: ExportFormat, quality: Double,
+                      metadata: [CFString: Any]? = nil) -> Bool {
         var img = image
-        if format == .jpeg, let ctx = makeContext(CGSize(width: image.width, height: image.height)) {
+        // JPEG has no alpha: flatten onto white, keeping the image's own colour space so an
+        // exported Display P3 file is not silently converted back to sRGB.
+        if format == .jpeg, image.alphaInfo != .none,
+           let space = image.colorSpace,
+           let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                               bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
             ctx.setFillColor(CGColor(gray: 1, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             img = ctx.makeImage() ?? image
         }
         guard let dest = CGImageDestinationCreateWithURL(url as CFURL, format.utType.identifier as CFString, 1, nil) else { return false }
-        var props: [CFString: Any] = [:]
+        var props: [CFString: Any] = metadata ?? [:]
         if format.lossy { props[kCGImageDestinationLossyCompressionQuality] = quality }
         CGImageDestinationAddImage(dest, img, props as CFDictionary)
         return CGImageDestinationFinalize(dest)
+    }
+
+    /// EXIF/TIFF/GPS/IPTC metadata copied from an original file, ready to embed in an export.
+    /// Orientation is reset because the exported pixels are already upright.
+    static func sourceMetadata(from url: URL) -> [CFString: Any]? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let all = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
+        var out: [CFString: Any] = [:]
+        for key in [kCGImagePropertyExifDictionary, kCGImagePropertyTIFFDictionary,
+                    kCGImagePropertyGPSDictionary, kCGImagePropertyIPTCDictionary] {
+            if let sub = all[key] { out[key] = sub }
+        }
+        out[kCGImagePropertyOrientation] = 1
+        return out.isEmpty ? nil : out
     }
 }
 

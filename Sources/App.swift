@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ notification: Notification) { AppState.shared.saveCatalog() }
+    func applicationWillTerminate(_ notification: Notification) { AppState.shared.flushSaves() }
     func application(_ application: NSApplication, open urls: [URL]) {
         AppState.shared.importURLs(urls)
     }
