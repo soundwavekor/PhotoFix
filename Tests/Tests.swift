@@ -236,6 +236,22 @@ final class T {
         // 비활성 마스크는 효과 없음
         var off = DevelopSettings(); var mo = m; mo.enabled = false; off.masks = [mo]
         T.ok(off.masksNeutral, "꺼진 마스크는 무시(masksNeutral)")
+
+        // 브러시 마스크: 칠한 곳만 선택
+        func maskLuma(_ lm: LocalMask, _ x: Int, _ y: Int) -> Int {
+            let img = Masking.maskImage(lm, extent: CGRect(x: 0, y: 0, width: W, height: H))
+            let cg = Renderer.cgImage(img, rect: CGRect(x: 0, y: 0, width: W, height: H))!
+            let c = Renderer.makeContext(CGSize(width: W, height: H))!; c.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            let p = c.data!.assumingMemoryBound(to: UInt8.self) + y * c.bytesPerRow + x * 4
+            return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3
+        }
+        var brush = LocalMask(kind: .brush)
+        brush.strokes = [BrushStroke(points: (1...9).map { CGPoint(x: 0.2, y: Double($0) / 10) }, radius: 0.05, erase: false)]
+        T.ok(maskLuma(brush, 12, 30) > 150, "브러시: 칠한 곳 선택됨")
+        T.ok(maskLuma(brush, 48, 30) < 20, "브러시: 안 칠한 곳 제외")
+        var emptyBrush = LocalMask(kind: .brush); emptyBrush.adjust.exposure = 2
+        T.ok(!emptyBrush.isActive, "스트로크 없는 브러시는 비활성")
+        T.ok(brush.strokes.first?.points.count == 9, "브러시 스트로크 점 보존")
     }
 
     // MARK: Colour grading

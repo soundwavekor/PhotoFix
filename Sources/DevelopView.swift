@@ -580,8 +580,9 @@ struct DevelopPanel: View {
                 Text("사진의 일부만 골라 밝기·색을 바꿉니다. 영역을 추가하고 아래에서 조절하세요. (바뀐 모습은 사진에 바로 반영됩니다.)")
                     .font(.system(size: 10.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
-                    Button { addMask(.radial) } label: { Label("원형 추가", systemImage: "circle.dashed").frame(maxWidth: .infinity) }
-                    Button { addMask(.linear) } label: { Label("직선 추가", systemImage: "line.diagonal").frame(maxWidth: .infinity) }
+                    Button { addMask(.radial) } label: { Label("원형", systemImage: "circle.dashed").frame(maxWidth: .infinity) }
+                    Button { addMask(.linear) } label: { Label("직선", systemImage: "line.diagonal").frame(maxWidth: .infinity) }
+                    Button { addMask(.brush) } label: { Label("브러시", systemImage: "paintbrush.pointed").frame(maxWidth: .infinity) }
                 }
                 .controlSize(.small)
                 .buttonStyle(.bordered)
@@ -640,12 +641,31 @@ struct DevelopPanel: View {
         PanelSection(title: "\(m.kind.label) \(maskIndex(m)) 조절", symbol: m.kind.symbol) {
             Toggle("영역 반전 (바깥쪽에 적용)", isOn: maskBind(m, \.inverted))
                 .controlSize(.mini).font(.system(size: 11)).foregroundStyle(Theme.text2)
-            maskSlider(m, "위치 가로", \.cx, 0...1, format: "%.2f")
-            maskSlider(m, "위치 세로", \.cy, 0...1, format: "%.2f")
-            if m.kind == .radial {
+            switch m.kind {
+            case .brush:
+                Text("사진 위를 드래그해서 보정할 곳을 칠하세요.")
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Chip(title: "칠하기", selected: !state.maskPaintErase) { state.maskPaintErase = false }
+                    Chip(title: "지우기", selected: state.maskPaintErase) { state.maskPaintErase = true }
+                    Spacer()
+                    Button("전체 지우기") {
+                        if let i = doc.develop.masks.firstIndex(where: { $0.id == m.id }) {
+                            doc.checkpoint(); doc.develop.masks[i].strokes = []
+                        }
+                    }
+                    .controlSize(.small).disabled(m.strokes.isEmpty)
+                }
+                AdjustSlider(title: "브러시 크기", value: $state.maskBrushSize, range: 0.01...0.25, format: "%.2f")
+                maskSlider(m, "가장자리 부드러움", \.feather, 0...1, format: "%.2f")
+            case .radial:
+                maskSlider(m, "위치 가로", \.cx, 0...1, format: "%.2f")
+                maskSlider(m, "위치 세로", \.cy, 0...1, format: "%.2f")
                 maskSlider(m, "크기", \.radius, 0.05...1.2, format: "%.2f")
                 maskSlider(m, "가장자리 부드러움", \.feather, 0...1, format: "%.2f")
-            } else {
+            case .linear:
+                maskSlider(m, "위치 가로", \.cx, 0...1, format: "%.2f")
+                maskSlider(m, "위치 세로", \.cy, 0...1, format: "%.2f")
                 maskSlider(m, "각도", \.angle, -180...180, format: "%.0f°")
                 maskSlider(m, "번짐 길이", \.length, 0.05...1, format: "%.2f")
             }

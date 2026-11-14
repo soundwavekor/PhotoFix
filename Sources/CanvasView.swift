@@ -23,7 +23,16 @@ struct CanvasView: View {
     @State private var panOrigin: CGSize?
     @State private var hover: CGPoint?
     @State private var maskDragging = false
+    @State private var maskStroke: [CGPoint] = []
     @FocusState private var focused: Bool
+
+    /// Index of the active mask when it is a brush mask being painted in the develop canvas.
+    private var brushMaskIndex: Int? {
+        guard !editing, state.module == .develop, let id = state.activeMaskID,
+              let i = doc.develop.masks.firstIndex(where: { $0.id == id }),
+              doc.develop.masks[i].kind == .brush else { return nil }
+        return i
+    }
 
     private var activeTool: Tool { editing ? state.tool : .hand }
 
@@ -51,6 +60,7 @@ struct CanvasView: View {
                     }
                     brushCursor(lay)
                     if !editing, state.module == .develop { maskHandles(lay) }
+                    if brushMaskIndex != nil { maskPaintOverlay(lay) }
                 } else if doc.loadFailed {
                     Text("이미지를 열 수 없습니다").foregroundStyle(Theme.text2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -177,7 +187,8 @@ struct CanvasView: View {
 
     @ViewBuilder
     private func maskHandles(_ lay: CanvasLayout) -> some View {
-        if let id = state.activeMaskID, let i = doc.develop.masks.firstIndex(where: { $0.id == id }) {
+        if let id = state.activeMaskID, let i = doc.develop.masks.firstIndex(where: { $0.id == id }),
+           doc.develop.masks[i].kind != .brush {
             let m = doc.develop.masks[i]
             let W = doc.canvasSize.width, H = doc.canvasSize.height
             let diag = hypot(W, H)
@@ -228,6 +239,31 @@ struct CanvasView: View {
         }
     }
 
+    /// Live in-progress brush stroke and brush-size cursor while painting a brush mask.
+    @ViewBuilder
+    private func maskPaintOverlay(_ lay: CanvasLayout) -> some View {
+        let W = doc.canvasSize.width, H = doc.canvasSize.height
+        let diag = hypot(W, H)
+        let widthView = state.maskBrushSize * diag * 2 * lay.scale
+        let color = state.maskPaintErase ? Color.red.opacity(0.4) : Color(red: 1, green: 0.85, blue: 0.2).opacity(0.5)
+        if !maskStroke.isEmpty {
+            let pts = maskStroke.map { lay.toView(CGPoint(x: $0.x * W, y: $0.y * H)) }
+            if pts.count == 1 {
+                Circle().fill(color).frame(width: widthView, height: widthView).position(pts[0]).allowsHitTesting(false)
+            } else {
+                Path { p in p.addLines(pts) }
+                    .stroke(color, style: StrokeStyle(lineWidth: widthView, lineCap: .round, lineJoin: .round))
+                    .allowsHitTesting(false)
+            }
+        }
+        if let hover {
+            Circle().stroke(Color.white.opacity(0.9), lineWidth: 1)
+                .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1).padding(1))
+                .frame(width: max(6, widthView), height: max(6, widthView))
+                .position(hover).allowsHitTesting(false)
+        }
+    }
+
     private func handle(at p: CGPoint, lay: CanvasLayout, _ update: @escaping (CGPoint) -> Void) -> some View {
         Circle()
             .fill(Color.white)
@@ -249,6 +285,14 @@ struct CanvasView: View {
             .onChanged { v in
                 focused = true
                 hover = v.location
+                if brushMaskIndex != nil {
+                    let p = lay.toImage(v.location)
+                    let np = CGPoint(x: p.x / max(1, doc.canvasSize.width), y: p.y / max(1, doc.canvasSize.height))
+                    if maskStroke.isEmpty { doc.checkpoint() }
+                    if let last = maskStroke.last, hypot(last.x - np.x, last.y - np.y) < 0.002 { return }
+                    maskStroke.append(np)
+                    return
+                }
                 switch activeTool {
                 case .hand:
                     if panOrigin == nil { panOrigin = state.pan }
@@ -271,6 +315,13 @@ struct CanvasView: View {
                 }
             }
             .onEnded { v in
+                if let i = brushMaskIndex {
+                    if !maskStroke.isEmpty {
+                        doc.develop.masks[i].strokes.append(BrushStroke(points: maskStroke, radius: state.maskBrushSize, erase: state.maskPaintErase))
+                    }
+                    maskStroke = []
+                    return
+                }
                 switch activeTool {
                 case .hand:
                     panOrigin = nil

@@ -37,6 +37,8 @@ final class AppState: ObservableObject {
     @Published var activeMaskID: UUID?      // local-adjustment mask being edited on the canvas
     @Published var compareSplit = false     // before/after split view
     @Published var splitPos: CGFloat = 0.5
+    @Published var maskBrushSize: Double = 0.06   // brush-mask radius as a fraction of the diagonal
+    @Published var maskPaintErase = false
 
     @Published var minRating = 0
     @Published var flagFilter = 0  // 0 all, 1 picks only, -1 hide rejects

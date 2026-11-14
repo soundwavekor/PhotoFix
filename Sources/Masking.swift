@@ -9,10 +9,22 @@ import CoreImage
 // and export size.
 
 enum MaskKind: String, Codable, CaseIterable, Identifiable {
-    case radial, linear
+    case radial, linear, brush
     var id: String { rawValue }
-    var label: String { self == .radial ? "원형" : "직선" }
-    var symbol: String { self == .radial ? "circle.dashed" : "line.diagonal" }
+    var label: String {
+        switch self { case .radial: return "원형"; case .linear: return "직선"; case .brush: return "브러시" }
+    }
+    var symbol: String {
+        switch self { case .radial: return "circle.dashed"; case .linear: return "line.diagonal"; case .brush: return "paintbrush.pointed" }
+    }
+}
+
+/// One freehand brush stroke for a brush mask. Points are normalised (0…1, top-origin); radius is
+/// a fraction of the image diagonal, so a mask scales with the photo.
+struct BrushStroke: Codable, Equatable {
+    var points: [CGPoint]
+    var radius: Double
+    var erase: Bool
 }
 
 /// The subset of develop adjustments a mask can apply.
@@ -43,13 +55,12 @@ struct LocalMask: Codable, Equatable, Identifiable {
     var feather = 0.5       // 0 hard … 1 very soft
     var angle = 0.0         // linear: direction in degrees
     var length = 0.3        // linear: falloff distance as a fraction of the diagonal
+    var strokes: [BrushStroke] = []   // brush: painted strokes
 
     var adjust = MaskAdjust()
 
-    var isActive: Bool { enabled && !adjust.isNeutral }
-
-    static func named(_ kind: MaskKind, count: Int) -> LocalMask {
-        LocalMask(kind: kind)
+    var isActive: Bool {
+        enabled && !adjust.isNeutral && (kind != .brush || !strokes.isEmpty)
     }
 }
 
@@ -85,7 +96,41 @@ enum Masking {
                 "inputPoint0": p0, "inputPoint1": p1,
                 "inputColor0": c0, "inputColor1": c1,
             ])!.outputImage!
+        case .brush:
+            return brushMask(m, extent: extent)
         }
+        return img.cropped(to: extent)
+    }
+
+    /// Rasterises a brush mask's strokes into a soft grayscale selection.
+    private static func brushMask(_ m: LocalMask, extent: CGRect) -> CIImage {
+        let W = max(1, Int(extent.width)), H = max(1, Int(extent.height))
+        let diag = hypot(extent.width, extent.height)
+        guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
+            return CIImage(color: .black).cropped(to: extent)
+        }
+        ctx.setFillColor(gray: 0, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
+        ctx.setLineCap(.round); ctx.setLineJoin(.round)
+        for s in m.strokes {
+            let g: CGFloat = s.erase ? 0 : 1
+            ctx.setStrokeColor(gray: g, alpha: 1); ctx.setFillColor(gray: g, alpha: 1)
+            let w = max(1, s.radius * diag * 2)
+            ctx.setLineWidth(w)
+            // Normalised (top-origin) → CG points (bottom-origin), matching the other masks' orientation.
+            let pts = s.points.map { CGPoint(x: $0.x * extent.width, y: (1 - $0.y) * extent.height) }
+            if pts.count == 1 {
+                ctx.fillEllipse(in: CGRect(x: pts[0].x - w / 2, y: pts[0].y - w / 2, width: w, height: w))
+            } else if pts.count > 1 {
+                ctx.beginPath(); ctx.addLines(between: pts); ctx.strokePath()
+            }
+        }
+        guard let cg = ctx.makeImage() else { return CIImage(color: .black).cropped(to: extent) }
+        var img = CIImage(cgImage: cg)
+        let feather = max(0.5, m.feather * diag * 0.03)
+        img = img.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: feather]).cropped(to: extent)
+        if m.inverted { img = img.applyingFilter("CIColorInvert") }
         return img.cropped(to: extent)
     }
 
