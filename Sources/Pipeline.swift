@@ -254,6 +254,10 @@ enum Develop {
             ])
         }
 
+        if !s.gradeNeutral {
+            img = ColorGrade.apply(img, s, scale: scale)
+        }
+
         if !s.skinNeutral {
             img = SkinTone.apply(img, s, scale: scale)
         }

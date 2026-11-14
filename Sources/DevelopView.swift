@@ -436,7 +436,41 @@ struct DevelopPanel: View {
             }
             skinCard
             if !simple { bandCard }
+            if !simple { gradeCard }
         }
+    }
+
+    /// Cinematic 3-way colour grading: tint shadows, midtones and highlights separately.
+    private var gradeCard: some View {
+        PanelSection(title: "컬러 그레이딩", symbol: "paintpalette.fill") {
+            Text("그림자·중간 밝기·밝은 부분에 각각 색을 입혀 영화 같은 색감을 만듭니다.")
+                .font(.system(size: 10.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+            gradeZone("그림자", \.gradeShadowH, \.gradeShadowS, \.gradeShadowL)
+            Divider().padding(.vertical, 1)
+            gradeZone("중간 밝기", \.gradeMidH, \.gradeMidS, \.gradeMidL)
+            Divider().padding(.vertical, 1)
+            gradeZone("밝은 부분", \.gradeHighH, \.gradeHighS, \.gradeHighL)
+            Divider().padding(.vertical, 1)
+            adj("영역 혼합", \.gradeBlend, 0...100, format: "%.0f", info: "각 영역의 색이 번지는 정도입니다.")
+        }
+    }
+
+    @ViewBuilder
+    private func gradeZone(_ title: String, _ hue: WritableKeyPath<DevelopSettings, Double>,
+                           _ sat: WritableKeyPath<DevelopSettings, Double>, _ lum: WritableKeyPath<DevelopSettings, Double>) -> some View {
+        let h = doc.develop[keyPath: hue]
+        HStack(spacing: 8) {
+            Circle()
+                .fill(Color(hue: h / 360, saturation: doc.develop[keyPath: sat] > 0 ? 0.85 : 0.0, brightness: 0.95))
+                .frame(width: 16, height: 16)
+                .overlay(Circle().stroke(Theme.border))
+            Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.text2)
+        }
+        AdjustSlider(title: "색", value: binding(hue), range: 0...360, format: "%.0f°",
+                     gradient: stride(from: 0.0, through: 1.0, by: 0.1).map { Color(hue: $0, saturation: 0.85, brightness: 0.95) },
+                     onBegin: { doc.checkpoint() })
+        adj("진하기", sat, 0...100, format: "%.0f", info: "이 영역에 색을 얼마나 진하게 입힐지 정합니다.")
+        adj("밝기", lum, -100...100, info: "이 영역만 밝게(오른쪽) 또는 어둡게(왼쪽) 합니다.")
     }
 
     /// Portrait retouch that only affects skin-coloured areas.

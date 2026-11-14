@@ -207,6 +207,16 @@ struct DevelopSettings: Codable, Equatable {
     var masks: [LocalMask] = []
     var masksNeutral: Bool { !masks.contains { $0.isActive } }
 
+    // Colour grading (3-way): per-zone hue (0…360), strength (0…100), brightness (−100…100).
+    var gradeShadowH = 0.0, gradeShadowS = 0.0, gradeShadowL = 0.0
+    var gradeMidH = 0.0, gradeMidS = 0.0, gradeMidL = 0.0
+    var gradeHighH = 0.0, gradeHighS = 0.0, gradeHighL = 0.0
+    var gradeBlend = 50.0
+    var gradeNeutral: Bool {
+        gradeShadowS == 0 && gradeMidS == 0 && gradeHighS == 0 &&
+        gradeShadowL == 0 && gradeMidL == 0 && gradeHighL == 0
+    }
+
     var isDefault: Bool { self == DevelopSettings() }
     var hslNeutral: Bool {
         hslHue.allSatisfy { $0 == 0 } && hslSat.allSatisfy { $0 == 0 } && hslLum.allSatisfy { $0 == 0 }

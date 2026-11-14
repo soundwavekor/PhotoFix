@@ -33,6 +33,7 @@ final class T {
         testDevelopSettings()
         testSkinMask()
         testLocalMasks()
+        testColorGrade()
 
         print("")
         if T.failures == 0 {
@@ -232,5 +233,26 @@ final class T {
         // 비활성 마스크는 효과 없음
         var off = DevelopSettings(); var mo = m; mo.enabled = false; off.masks = [mo]
         T.ok(off.masksNeutral, "꺼진 마스크는 무시(masksNeutral)")
+    }
+
+    // MARK: Colour grading
+
+    static func testColorGrade() {
+        T.section("컬러 그레이딩")
+        func rgb(_ v: Double, _ s: DevelopSettings) -> (Int, Int, Int) {
+            let img = CIImage(cgImage: Renderer.blank(CGSize(width: 8, height: 8), fill: CGColor(gray: v, alpha: 1)))
+            let cg = Renderer.cgImage(Develop.apply(img, s, scale: 1), rect: CGRect(x: 0, y: 0, width: 8, height: 8))!
+            let c = Renderer.makeContext(CGSize(width: 8, height: 8))!; c.draw(cg, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+            let p = c.data!.assumingMemoryBound(to: UInt8.self)
+            return (Int(p[0]), Int(p[1]), Int(p[2]))
+        }
+        T.ok(DevelopSettings().gradeNeutral, "기본은 gradeNeutral")
+        var s = DevelopSettings()
+        s.gradeShadowH = 240; s.gradeShadowS = 80   // 그림자 파랑
+        s.gradeHighH = 30; s.gradeHighS = 80        // 밝은 영역 주황
+        T.ok(!s.gradeNeutral, "조절 후 non-neutral")
+        let dark = rgb(0.15, s), bright = rgb(0.85, s)
+        T.ok(dark.2 > dark.0 + 30, "그림자 파랑 (B\(dark.2) > R\(dark.0))")
+        T.ok(bright.0 > bright.2 + 30, "밝은 영역 주황 (R\(bright.0) > B\(bright.2))")
     }
 }
