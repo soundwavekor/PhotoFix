@@ -278,7 +278,6 @@ struct DevelopPanel: View {
     @AppStorage("adjustCategory") private var categoryRaw = AdjustCategory.light.rawValue
     @State private var band = 0
     @State private var newStyleName = ""
-    @State private var activeMask: UUID?
     @State private var confirmBatch = false
     @State private var batchResult: String?
 
@@ -593,7 +592,7 @@ struct DevelopPanel: View {
                     ForEach(doc.develop.masks) { m in maskRow(m) }
                 }
             }
-            if let id = activeMask, let m = doc.develop.masks.first(where: { $0.id == id }) {
+            if let id = state.activeMaskID, let m = doc.develop.masks.first(where: { $0.id == id }) {
                 maskEditor(m)
             }
         }
@@ -602,7 +601,7 @@ struct DevelopPanel: View {
     private func maskIndex(_ m: LocalMask) -> Int { (doc.develop.masks.firstIndex { $0.id == m.id } ?? 0) + 1 }
 
     private func maskRow(_ m: LocalMask) -> some View {
-        let on = activeMask == m.id
+        let on = state.activeMaskID == m.id
         return HStack(spacing: 8) {
             Button {
                 if let i = doc.develop.masks.firstIndex(where: { $0.id == m.id }) {
@@ -614,7 +613,7 @@ struct DevelopPanel: View {
             .buttonStyle(.borderless)
             .help(m.enabled ? "이 영역 끄기" : "이 영역 켜기")
 
-            Button { activeMask = on ? nil : m.id } label: {
+            Button { state.activeMaskID = on ? nil : m.id } label: {
                 HStack(spacing: 6) {
                     Image(systemName: m.kind.symbol)
                     Text("\(m.kind.label) \(maskIndex(m))").font(.system(size: 12, weight: on ? .semibold : .regular))
@@ -626,7 +625,7 @@ struct DevelopPanel: View {
             .buttonStyle(.plain)
 
             Button {
-                if activeMask == m.id { activeMask = nil }
+                if state.activeMaskID == m.id { state.activeMaskID = nil }
                 doc.checkpoint(); doc.develop.masks.removeAll { $0.id == m.id }
             } label: { Image(systemName: "trash") }
             .buttonStyle(.borderless)
@@ -683,7 +682,7 @@ struct DevelopPanel: View {
         doc.checkpoint()
         let m = LocalMask(kind: kind)
         doc.develop.masks.append(m)
-        activeMask = m.id
+        state.activeMaskID = m.id
     }
 
     private var footer: some View {

@@ -22,6 +22,7 @@ struct CanvasView: View {
     @State private var pendingStroke: [CGPoint] = []
     @State private var panOrigin: CGSize?
     @State private var hover: CGPoint?
+    @State private var maskDragging = false
     @FocusState private var focused: Bool
 
     private var activeTool: Tool { editing ? state.tool : .hand }
@@ -46,6 +47,7 @@ struct CanvasView: View {
                         CropOverlay(rect: lay.toViewRect(r), bounds: CGRect(origin: .zero, size: geo.size))
                     }
                     brushCursor(lay)
+                    if !editing, state.module == .develop { maskHandles(lay) }
                 } else if doc.loadFailed {
                     Text("이미지를 열 수 없습니다").foregroundStyle(Theme.text2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,6 +64,7 @@ struct CanvasView: View {
                         .padding(.horizontal, 14).padding(.top, 54)
                 }
             }
+            .coordinateSpace(name: "canvasSpace")
             .contentShape(Rectangle())
             .gesture(dragGesture(lay))
             .onContinuousHover { phase in
@@ -119,6 +122,77 @@ struct CanvasView: View {
                 .position(hover)
                 .allowsHitTesting(false)
         }
+    }
+
+    // MARK: Local-adjustment mask handles (draggable on the photo)
+
+    @ViewBuilder
+    private func maskHandles(_ lay: CanvasLayout) -> some View {
+        if let id = state.activeMaskID, let i = doc.develop.masks.firstIndex(where: { $0.id == id }) {
+            let m = doc.develop.masks[i]
+            let W = doc.canvasSize.width, H = doc.canvasSize.height
+            let diag = hypot(W, H)
+            let center = lay.toView(CGPoint(x: m.cx * W, y: m.cy * H))
+            let tint = Color(red: 1, green: 0.85, blue: 0.2)
+
+            // Shape outline.
+            if m.kind == .radial {
+                let rv = m.radius * diag / 2 * lay.scale
+                Circle().stroke(tint, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .frame(width: rv * 2, height: rv * 2).position(center).allowsHitTesting(false)
+            } else {
+                let a = m.angle * .pi / 180
+                let lenPx = m.length * diag
+                let end = lay.toView(CGPoint(x: m.cx * W + cos(a) * lenPx, y: m.cy * H + sin(a) * lenPx))
+                let perpA = CGSize(width: -sin(a), height: cos(a))
+                let gl = max(lay.rect.width, lay.rect.height)
+                Path { p in
+                    p.move(to: CGPoint(x: center.x - perpA.width * gl, y: center.y - perpA.height * gl))
+                    p.addLine(to: CGPoint(x: center.x + perpA.width * gl, y: center.y + perpA.height * gl))
+                    p.move(to: center); p.addLine(to: end)
+                }
+                .stroke(tint, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                .allowsHitTesting(false)
+            }
+
+            // Handles.
+            handle(at: center, lay: lay) { img in
+                doc.develop.masks[i].cx = min(1, max(0, img.x / W))
+                doc.develop.masks[i].cy = min(1, max(0, img.y / H))
+            }
+            if m.kind == .radial {
+                let rv = m.radius * diag / 2 * lay.scale
+                handle(at: CGPoint(x: center.x + rv, y: center.y), lay: lay) { img in
+                    let d = hypot(img.x - m.cx * W, img.y - m.cy * H)
+                    doc.develop.masks[i].radius = min(1.2, max(0.03, d / (diag / 2)))
+                }
+            } else {
+                let a = m.angle * .pi / 180
+                let lenPx = m.length * diag
+                let end = lay.toView(CGPoint(x: m.cx * W + cos(a) * lenPx, y: m.cy * H + sin(a) * lenPx))
+                handle(at: end, lay: lay) { img in
+                    let vx = img.x - m.cx * W, vy = img.y - m.cy * H
+                    doc.develop.masks[i].angle = atan2(vy, vx) * 180 / .pi
+                    doc.develop.masks[i].length = min(1.5, max(0.03, hypot(vx, vy) / diag))
+                }
+            }
+        }
+    }
+
+    private func handle(at p: CGPoint, lay: CanvasLayout, _ update: @escaping (CGPoint) -> Void) -> some View {
+        Circle()
+            .fill(Color.white)
+            .overlay(Circle().stroke(Color(red: 0.9, green: 0.6, blue: 0.1), lineWidth: 2))
+            .frame(width: 16, height: 16)
+            .position(p)
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("canvasSpace"))
+                    .onChanged { v in
+                        if !maskDragging { maskDragging = true; doc.checkpoint() }
+                        update(lay.toImage(v.location))
+                    }
+                    .onEnded { _ in maskDragging = false }
+            )
     }
 
     private func dragGesture(_ lay: CanvasLayout) -> some Gesture {

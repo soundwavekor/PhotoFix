@@ -15,6 +15,7 @@ final class AppState: ObservableObject {
             pan = .zero
             cropRect = nil
             cropAspect = 0
+            activeMaskID = nil
         }
     }
     @Published var module: Module = .library
@@ -33,6 +34,7 @@ final class AppState: ObservableObject {
     @Published var fitScale: CGFloat = 1
     @Published var cropRect: CGRect?
     @Published var cropAspect: Double = 0   // width ÷ height; 0 = free
+    @Published var activeMaskID: UUID?      // local-adjustment mask being edited on the canvas
 
     @Published var minRating = 0
     @Published var flagFilter = 0  // 0 all, 1 picks only, -1 hide rejects
