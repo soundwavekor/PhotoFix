@@ -1,0 +1,14 @@
+# 빌드 산출물 (소스가 아니므로 추적 안 함)
+build/
+*.app
+*.dmg
+*.pkg
+
+# macOS
+.DS_Store
+
+# 에디터
+*.swp
+.vscode/
+*.xcodeproj
+.idea/
