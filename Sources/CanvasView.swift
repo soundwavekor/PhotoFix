@@ -42,6 +42,9 @@ struct CanvasView: View {
                         .frame(width: lay.rect.width, height: lay.rect.height)
                         .position(x: lay.rect.midX, y: lay.rect.midY)
                         .shadow(color: .black.opacity(0.25), radius: 14, y: 4)
+                    if !editing, state.compareSplit, let before = doc.beforePreview {
+                        splitCompare(lay, before: before)
+                    }
                     strokeOverlay(lay)
                     if editing, state.tool == .crop, let r = state.cropRect {
                         CropOverlay(rect: lay.toViewRect(r), bounds: CGRect(origin: .zero, size: geo.size))
@@ -81,6 +84,9 @@ struct CanvasView: View {
         .onAppear { focused = true }
         .onKeyPress(phases: .down) { handleKey($0) }
         .onChange(of: doc.preview) { _, _ in pendingStroke = [] }
+        .onAppear { doc.wantsBefore = !editing && state.compareSplit }
+        .onChange(of: state.compareSplit) { _, on in doc.wantsBefore = !editing && on }
+        .onChange(of: editing) { _, e in doc.wantsBefore = !e && state.compareSplit }
     }
 
     private func layout(_ size: CGSize) -> CanvasLayout {
@@ -122,6 +128,49 @@ struct CanvasView: View {
                 .position(hover)
                 .allowsHitTesting(false)
         }
+    }
+
+    // MARK: Before/after split compare
+
+    @ViewBuilder
+    private func splitCompare(_ lay: CanvasLayout, before: CGImage) -> some View {
+        let split = min(1, max(0, state.splitPos))
+        let dividerX = lay.rect.minX + lay.rect.width * split
+        // "Before" image, revealed on the left of the divider.
+        Image(decorative: before, scale: 1)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: lay.rect.width, height: lay.rect.height)
+            .mask(alignment: .leading) { Rectangle().frame(width: lay.rect.width * split) }
+            .position(x: lay.rect.midX, y: lay.rect.midY)
+            .allowsHitTesting(false)
+        // Divider line + handle.
+        Rectangle().fill(.white).frame(width: 2, height: lay.rect.height)
+            .position(x: dividerX, y: lay.rect.midY)
+            .shadow(radius: 2)
+            .allowsHitTesting(false)
+        Circle().fill(.white)
+            .overlay(Image(systemName: "arrow.left.and.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.black))
+            .frame(width: 26, height: 26)
+            .shadow(radius: 2)
+            .position(x: dividerX, y: lay.rect.midY)
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .named("canvasSpace"))
+                    .onChanged { v in
+                        guard lay.rect.width > 0 else { return }
+                        state.splitPos = min(1, max(0, (v.location.x - lay.rect.minX) / lay.rect.width))
+                    }
+            )
+        // Labels.
+        compareLabel("원본").position(x: lay.rect.minX + 28, y: lay.rect.minY + 16)
+        compareLabel("보정").position(x: lay.rect.maxX - 28, y: lay.rect.minY + 16)
+    }
+
+    private func compareLabel(_ t: String) -> some View {
+        Text(t).font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(.black.opacity(0.55))).foregroundStyle(.white)
+            .allowsHitTesting(false)
     }
 
     // MARK: Local-adjustment mask handles (draggable on the photo)
@@ -315,6 +364,11 @@ struct CanvasToolbar: View {
             Group {
                 Toggle(isOn: $doc.showBefore) { Label("원본 보기 (\\)", systemImage: "eye") }
                     .toggleStyle(.button)
+                if state.module == .develop {
+                    Toggle(isOn: $state.compareSplit) { Label("비교", systemImage: "rectangle.split.2x1") }
+                        .toggleStyle(.button)
+                        .help("보정 전·후를 좌우로 나눠 비교합니다")
+                }
                 Divider().frame(height: 16)
                 IconButton(symbol: "rotate.left", help: "반시계 방향 회전 (⌘[)") { doc.rotate(clockwise: false) }
                 IconButton(symbol: "rotate.right", help: "시계 방향 회전 (⌘])") { doc.rotate(clockwise: true) }

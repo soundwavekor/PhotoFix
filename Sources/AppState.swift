@@ -35,6 +35,8 @@ final class AppState: ObservableObject {
     @Published var cropRect: CGRect?
     @Published var cropAspect: Double = 0   // width ÷ height; 0 = free
     @Published var activeMaskID: UUID?      // local-adjustment mask being edited on the canvas
+    @Published var compareSplit = false     // before/after split view
+    @Published var splitPos: CGFloat = 0.5
 
     @Published var minRating = 0
     @Published var flagFilter = 0  // 0 all, 1 picks only, -1 hide rejects

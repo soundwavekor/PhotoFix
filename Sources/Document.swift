@@ -30,8 +30,11 @@ final class PhotoDocument: ObservableObject, Identifiable {
     @Published var selectedLayerID: UUID?
     @Published var canvasSize: CGSize = .zero
     @Published var showBefore = false { didSet { scheduleRender() } }
+    /// When true the render also produces `beforePreview` for the split compare view.
+    @Published var wantsBefore = false { didSet { if wantsBefore != oldValue { scheduleRender() } } }
 
     @Published private(set) var preview: CGImage?
+    @Published private(set) var beforePreview: CGImage?
     @Published private(set) var previewScale: CGFloat = 1
     @Published private(set) var histogram: Histogram?
     @Published var thumbnail: CGImage?
@@ -226,6 +229,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
         if rawStage != nil { settings = settings.withoutRawStage }
         let cached: CIImage? = (offset == .zero && base?.version == version && base?.raw == rawKey) ? base?.image : nil
         let makeThumb = !showBefore
+        let makeBefore = wantsBefore && !showBefore
 
         Renderer.queue.async { [weak self] in
             guard let self, self.generation.isCurrent(token) else { return }
@@ -256,6 +260,8 @@ final class PhotoDocument: ObservableObject, Identifiable {
             guard let cg = Renderer.cgImage(out, rect: baseImage.extent) else { return }
             let hist = Renderer.histogram(of: cg)
             let thumb = makeThumb ? Renderer.thumbnail(of: cg, maxEdge: 400) : nil
+            // "Before" = the composited image with no develop adjustments, for the split compare.
+            let beforeCG = makeBefore ? Renderer.cgImage(baseImage, rect: baseImage.extent) : nil
             DispatchQueue.main.async {
                 if let newBase, version == self.layersVersion { self.base = (version, rawKey, newBase) }
                 guard self.generation.isCurrent(token) else { return }
@@ -263,6 +269,7 @@ final class PhotoDocument: ObservableObject, Identifiable {
                 self.previewScale = scale
                 self.histogram = hist
                 if let thumb { self.thumbnail = thumb }
+                if makeBefore { self.beforePreview = beforeCG }
             }
         }
     }
