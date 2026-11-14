@@ -217,6 +217,15 @@ struct DevelopSettings: Codable, Equatable {
         gradeShadowL == 0 && gradeMidL == 0 && gradeHighL == 0
     }
 
+    // Freeform tone curves: master (all channels) plus per-channel R/G/B.
+    var curveMaster: [CurvePt] = []
+    var curveR: [CurvePt] = []
+    var curveG: [CurvePt] = []
+    var curveB: [CurvePt] = []
+    var curvesNeutral: Bool {
+        curveMaster.isIdentityCurve && curveR.isIdentityCurve && curveG.isIdentityCurve && curveB.isIdentityCurve
+    }
+
     var isDefault: Bool { self == DevelopSettings() }
     var hslNeutral: Bool {
         hslHue.allSatisfy { $0 == 0 } && hslSat.allSatisfy { $0 == 0 } && hslLum.allSatisfy { $0 == 0 }

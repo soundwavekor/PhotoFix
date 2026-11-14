@@ -234,6 +234,10 @@ enum Develop {
             ])
         }
 
+        if !s.curvesNeutral {
+            img = Curves.apply(img, s)
+        }
+
         if s.contrast != 0 || (s.saturation != 0 && !s.mono) {
             img = img.applyingFilter("CIColorControls", parameters: [
                 kCIInputContrastKey: 1 + s.contrast / 100 * 0.6,

@@ -34,6 +34,7 @@ final class T {
         testSkinMask()
         testLocalMasks()
         testColorGrade()
+        testCurves()
 
         print("")
         if T.failures == 0 {
@@ -254,5 +255,34 @@ final class T {
         let dark = rgb(0.15, s), bright = rgb(0.85, s)
         T.ok(dark.2 > dark.0 + 30, "그림자 파랑 (B\(dark.2) > R\(dark.0))")
         T.ok(bright.0 > bright.2 + 30, "밝은 영역 주황 (R\(bright.0) > B\(bright.2))")
+    }
+
+    // MARK: Tone curves
+
+    static func testCurves() {
+        T.section("RGB 곡선")
+        // 직선 2점은 항등이어야 한다 (Catmull-Rom 과대진동 회귀 방지)
+        let line = [CurvePt(x: 0, y: 0), CurvePt(x: 1, y: 1)]
+        T.near(Curves.eval(line, 0.3), 0.3, 0.001, "2점 직선은 정확히 선형")
+        T.near(Curves.eval(line, 0.75), 0.75, 0.001, "2점 직선 0.75")
+        T.ok([CurvePt]().isIdentityCurve && line.isIdentityCurve, "빈/직선 곡선은 항등")
+        T.ok([CurvePt(x: 0, y: 0.2), CurvePt(x: 1, y: 1)].isIdentityCurve == false, "들린 곡선은 비항등")
+        // 곡선은 제어점을 지난다
+        let c = [CurvePt(x: 0, y: 0), CurvePt(x: 0.5, y: 0.8), CurvePt(x: 1, y: 1)]
+        T.near(Curves.eval(c, 0.5), 0.8, 0.001, "제어점 통과")
+
+        func rgb(_ v: Double, _ s: DevelopSettings) -> (Int, Int, Int) {
+            let img = CIImage(cgImage: Renderer.blank(CGSize(width: 8, height: 8), fill: CGColor(gray: v, alpha: 1)))
+            let cg = Renderer.cgImage(Develop.apply(img, s, scale: 1), rect: CGRect(x: 0, y: 0, width: 8, height: 8))!
+            let ctx = Renderer.makeContext(CGSize(width: 8, height: 8))!; ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+            let p = ctx.data!.assumingMemoryBound(to: UInt8.self); return (Int(p[0]), Int(p[1]), Int(p[2]))
+        }
+        T.ok(DevelopSettings().curvesNeutral, "기본은 curvesNeutral")
+        var lift = DevelopSettings(); lift.curveMaster = [CurvePt(x: 0, y: 0.3), CurvePt(x: 1, y: 1)]
+        T.ok(!lift.curvesNeutral, "곡선 설정 후 non-neutral")
+        T.ok(rgb(0.2, lift).0 > rgb(0.2, DevelopSettings()).0 + 20, "마스터 lift가 어두운 톤을 밝힘")
+        var redUp = DevelopSettings(); redUp.curveR = [CurvePt(x: 0, y: 0.2), CurvePt(x: 1, y: 1)]
+        let r = rgb(0.5, redUp)
+        T.ok(r.0 > r.1 + 10 && abs(r.1 - r.2) <= 2, "R 곡선은 R만 올림 (R\(r.0) > G\(r.1)=B\(r.2))")
     }
 }

@@ -408,6 +408,9 @@ struct DevelopPanel: View {
                     adj("가운데", \.curveMids, -100...100, info: "중간 밝기를 올리거나 내립니다.")
                     adj("밝은 쪽", \.curveLights, -100...100, info: "곡선의 위쪽(밝은 톤)을 올리거나 내립니다.")
                 }
+                PanelSection(title: "곡선 (RGB)", symbol: "scribble") {
+                    CurveEditor(doc: doc)
+                }
             }
         }
     }
