@@ -203,6 +203,10 @@ struct DevelopSettings: Codable, Equatable {
     var skinBright = 0.0   // darken (−) ↔ brighten (+) skin
     var skinNeutral: Bool { skinSmooth == 0 && skinEven == 0 && skinTone == 0 && skinBright == 0 }
 
+    // Local adjustments (radial / linear masks).
+    var masks: [LocalMask] = []
+    var masksNeutral: Bool { !masks.contains { $0.isActive } }
+
     var isDefault: Bool { self == DevelopSettings() }
     var hslNeutral: Bool {
         hslHue.allSatisfy { $0 == 0 } && hslSat.allSatisfy { $0 == 0 } && hslLum.allSatisfy { $0 == 0 }

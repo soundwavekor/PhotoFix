@@ -32,6 +32,7 @@ final class T {
         testExportNaming()
         testDevelopSettings()
         testSkinMask()
+        testLocalMasks()
 
         print("")
         if T.failures == 0 {
@@ -194,5 +195,42 @@ final class T {
         let c2 = Renderer.makeContext(CGSize(width: 6, height: 6))!; c2.draw(after, in: CGRect(x: 0, y: 0, width: 6, height: 6))
         let a = c1.data!.assumingMemoryBound(to: UInt8.self), b = c2.data!.assumingMemoryBound(to: UInt8.self)
         T.ok(abs(Int(a[0]) - Int(b[0])) <= 2 && abs(Int(a[2]) - Int(b[2])) <= 2, "피부 보정이 하늘은 그대로 둠")
+    }
+
+    // MARK: Local adjustments
+
+    static func testLocalMasks() {
+        T.section("부분 보정(마스크)")
+        let W = 60, H = 60
+        let gray = CIImage(cgImage: Renderer.blank(CGSize(width: W, height: H), fill: CGColor(gray: 0.5, alpha: 1)))
+        func luma(_ ci: CIImage, _ x: Int, _ y: Int) -> Int {
+            let cg = Renderer.cgImage(ci, rect: CGRect(x: 0, y: 0, width: W, height: H))!
+            let c = Renderer.makeContext(CGSize(width: W, height: H))!
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: W, height: H))
+            let p = c.data!.assumingMemoryBound(to: UInt8.self) + y * c.bytesPerRow + x * 4
+            return (Int(p[0]) + Int(p[1]) + Int(p[2])) / 3
+        }
+        // 빈 조절은 무시
+        T.ok(DevelopSettings().masksNeutral, "마스크 없으면 neutral")
+        var withEmpty = DevelopSettings(); withEmpty.masks = [LocalMask(kind: .radial)]
+        T.ok(withEmpty.masksNeutral, "조절값 없는 마스크는 neutral")
+
+        // 원형: 중앙만 밝게
+        var rad = DevelopSettings()
+        var m = LocalMask(kind: .radial); m.radius = 0.4; m.feather = 0.3; m.adjust.exposure = 1.5
+        rad.masks = [m]
+        T.ok(!rad.masksNeutral, "조절 있는 마스크는 non-neutral")
+        let ro = Develop.apply(gray, rad, scale: 1)
+        let center = luma(ro, 30, 30), corner = luma(ro, 3, 3)
+        T.ok(center > corner + 30, "원형 마스크: 중앙(\(center)) > 모서리(\(corner))")
+
+        // 반전: 모서리만 밝게
+        var inv = DevelopSettings(); var mi = m; mi.inverted = true; inv.masks = [mi]
+        let io = Develop.apply(gray, inv, scale: 1)
+        T.ok(luma(io, 3, 3) > luma(io, 30, 30) + 30, "반전 마스크: 모서리 > 중앙")
+
+        // 비활성 마스크는 효과 없음
+        var off = DevelopSettings(); var mo = m; mo.enabled = false; off.masks = [mo]
+        T.ok(off.masksNeutral, "꺼진 마스크는 무시(masksNeutral)")
     }
 }

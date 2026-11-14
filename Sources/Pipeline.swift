@@ -309,6 +309,18 @@ enum Develop {
             img = grain(img, amount: s.grain / 100 * 0.5, scale: scale)
         }
 
+        // Local adjustments: each mask tweaks only its selected region, stacked bottom-to-top.
+        if !s.masksNeutral {
+            for m in s.masks where m.isActive {
+                let adjusted = Masking.applyLocal(img, m.adjust, scale: scale)
+                let mask = Masking.maskImage(m, extent: extent)
+                img = adjusted.applyingFilter("CIBlendWithMask", parameters: [
+                    kCIInputBackgroundImageKey: img,
+                    kCIInputMaskImageKey: mask,
+                ]).cropped(to: extent)
+            }
+        }
+
         return img.cropped(to: extent)
     }
 

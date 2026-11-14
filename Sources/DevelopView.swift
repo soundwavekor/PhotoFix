@@ -246,13 +246,14 @@ struct LUTGallery: View {
 // MARK: - Adjustment panel
 
 private enum AdjustCategory: String, CaseIterable, Identifiable {
-    case style, light, color, texture, mood, shape
+    case style, light, color, local, texture, mood, shape
     var id: String { rawValue }
     var label: String {
         switch self {
         case .style: return "스타일"
         case .light: return "빛"
         case .color: return "색"
+        case .local: return "부분"
         case .texture: return "질감"
         case .mood: return "분위기"
         case .shape: return "형태"
@@ -263,6 +264,7 @@ private enum AdjustCategory: String, CaseIterable, Identifiable {
         case .style: return "square.stack"
         case .light: return "sun.max"
         case .color: return "drop.halffull"
+        case .local: return "circle.dashed"
         case .texture: return "circle.hexagongrid"
         case .mood: return "sparkles"
         case .shape: return "skew"
@@ -276,6 +278,7 @@ struct DevelopPanel: View {
     @AppStorage("adjustCategory") private var categoryRaw = AdjustCategory.light.rawValue
     @State private var band = 0
     @State private var newStyleName = ""
+    @State private var activeMask: UUID?
 
     private var category: AdjustCategory { AdjustCategory(rawValue: categoryRaw) ?? .light }
     /// `developSimple` == true shows only the essential sliders, with explanations.
@@ -290,6 +293,7 @@ struct DevelopPanel: View {
                 case .style: styleCards
                 case .light: lightCards
                 case .color: colorCards
+                case .local: localCards
                 case .texture: textureCards
                 case .mood: moodCards
                 case .shape: shapeCards
@@ -528,6 +532,119 @@ struct DevelopPanel: View {
                 }
             }
         }
+    }
+
+    // MARK: Local adjustments (masks)
+
+    private var localCards: some View {
+        VStack(spacing: 12) {
+            PanelSection(title: "부분 보정", symbol: "circle.dashed") {
+                Text("사진의 일부만 골라 밝기·색을 바꿉니다. 영역을 추가하고 아래에서 조절하세요. (바뀐 모습은 사진에 바로 반영됩니다.)")
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    Button { addMask(.radial) } label: { Label("원형 추가", systemImage: "circle.dashed").frame(maxWidth: .infinity) }
+                    Button { addMask(.linear) } label: { Label("직선 추가", systemImage: "line.diagonal").frame(maxWidth: .infinity) }
+                }
+                .controlSize(.small)
+                .buttonStyle(.bordered)
+
+                if doc.develop.masks.isEmpty {
+                    Text("아직 추가된 영역이 없어요.").font(.system(size: 11)).foregroundStyle(Theme.text2)
+                } else {
+                    ForEach(doc.develop.masks) { m in maskRow(m) }
+                }
+            }
+            if let id = activeMask, let m = doc.develop.masks.first(where: { $0.id == id }) {
+                maskEditor(m)
+            }
+        }
+    }
+
+    private func maskIndex(_ m: LocalMask) -> Int { (doc.develop.masks.firstIndex { $0.id == m.id } ?? 0) + 1 }
+
+    private func maskRow(_ m: LocalMask) -> some View {
+        let on = activeMask == m.id
+        return HStack(spacing: 8) {
+            Button {
+                if let i = doc.develop.masks.firstIndex(where: { $0.id == m.id }) {
+                    doc.checkpoint(); doc.develop.masks[i].enabled.toggle()
+                }
+            } label: {
+                Image(systemName: m.enabled ? "eye" : "eye.slash").foregroundStyle(m.enabled ? Theme.accent : Theme.text2)
+            }
+            .buttonStyle(.borderless)
+            .help(m.enabled ? "이 영역 끄기" : "이 영역 켜기")
+
+            Button { activeMask = on ? nil : m.id } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: m.kind.symbol)
+                    Text("\(m.kind.label) \(maskIndex(m))").font(.system(size: 12, weight: on ? .semibold : .regular))
+                    Spacer()
+                }
+                .foregroundStyle(on ? Theme.accent : Theme.ink)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                if activeMask == m.id { activeMask = nil }
+                doc.checkpoint(); doc.develop.masks.removeAll { $0.id == m.id }
+            } label: { Image(systemName: "trash") }
+            .buttonStyle(.borderless)
+            .foregroundStyle(Theme.text2)
+            .help("이 영역 삭제")
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func maskEditor(_ m: LocalMask) -> some View {
+        PanelSection(title: "\(m.kind.label) \(maskIndex(m)) 조절", symbol: m.kind.symbol) {
+            Toggle("영역 반전 (바깥쪽에 적용)", isOn: maskBind(m, \.inverted))
+                .controlSize(.mini).font(.system(size: 11)).foregroundStyle(Theme.text2)
+            maskSlider(m, "위치 가로", \.cx, 0...1, format: "%.2f")
+            maskSlider(m, "위치 세로", \.cy, 0...1, format: "%.2f")
+            if m.kind == .radial {
+                maskSlider(m, "크기", \.radius, 0.05...1.2, format: "%.2f")
+                maskSlider(m, "가장자리 부드러움", \.feather, 0...1, format: "%.2f")
+            } else {
+                maskSlider(m, "각도", \.angle, -180...180, format: "%.0f°")
+                maskSlider(m, "번짐 길이", \.length, 0.05...1, format: "%.2f")
+            }
+            Divider().padding(.vertical, 2)
+            maskSlider(m, "밝기", \.adjust.exposure, -4...4, format: "%+.2f", gradient: nil)
+            maskSlider(m, "명암", \.adjust.contrast, -100...100)
+            maskSlider(m, "밝은 부분", \.adjust.highlights, -100...100)
+            maskSlider(m, "그늘진 부분", \.adjust.shadows, -100...100)
+            maskSlider(m, "따뜻함", \.adjust.temperature, -100...100, gradient: [.blue, .white, .orange])
+            maskSlider(m, "진하기", \.adjust.saturation, -100...100)
+            if !simple {
+                maskSlider(m, "가장 밝은 점", \.adjust.whites, -100...100)
+                maskSlider(m, "가장 어두운 점", \.adjust.blacks, -100...100)
+                maskSlider(m, "색조", \.adjust.tint, -100...100, gradient: [.green, .white, .pink])
+                maskSlider(m, "또렷함", \.adjust.clarity, -100...100)
+            }
+        }
+    }
+
+    private func maskBind<T>(_ m: LocalMask, _ kp: WritableKeyPath<LocalMask, T>) -> Binding<T> {
+        Binding(
+            get: { doc.develop.masks.first(where: { $0.id == m.id })?[keyPath: kp] ?? m[keyPath: kp] },
+            set: { v in if let i = doc.develop.masks.firstIndex(where: { $0.id == m.id }) { doc.develop.masks[i][keyPath: kp] = v } }
+        )
+    }
+
+    private func maskSlider(_ m: LocalMask, _ title: String, _ kp: WritableKeyPath<LocalMask, Double>,
+                            _ range: ClosedRange<Double>, format: String = "%+.0f", gradient: [Color]? = nil) -> some View {
+        AdjustSlider(title: title, value: maskBind(m, kp), range: range, format: format, gradient: gradient,
+                     onBegin: { doc.checkpoint() })
+    }
+
+    private func addMask(_ kind: MaskKind) {
+        doc.checkpoint()
+        let m = LocalMask(kind: kind)
+        doc.develop.masks.append(m)
+        activeMask = m.id
     }
 
     private var footer: some View {
