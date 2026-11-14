@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
             zoom = 1
             pan = .zero
             cropRect = nil
+            cropAspect = 0
         }
     }
     @Published var module: Module = .library
@@ -31,6 +32,7 @@ final class AppState: ObservableObject {
     @Published var pan: CGSize = .zero
     @Published var fitScale: CGFloat = 1
     @Published var cropRect: CGRect?
+    @Published var cropAspect: Double = 0   // width ÷ height; 0 = free
 
     @Published var minRating = 0
     @Published var flagFilter = 0  // 0 all, 1 picks only, -1 hide rejects
@@ -125,6 +127,13 @@ final class AppState: ObservableObject {
             if let s = doc.editSnapshot() { Project.save(s) }
             doc.needsSidecarSave = false
         }
+    }
+
+    /// Sets the crop aspect ratio and, when fixed, snaps the crop box to a centred rect of that ratio.
+    func applyCropAspect(_ ratio: Double) {
+        cropAspect = ratio
+        guard let doc = current, doc.canvasSize.width > 0, ratio > 0 else { return }
+        cropRect = CropMath.centered(ratio: ratio, canvas: doc.canvasSize)
     }
 
     func zoomBy(_ factor: CGFloat) { zoom = min(32, max(0.1, zoom * factor)) }

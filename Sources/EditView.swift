@@ -118,6 +118,7 @@ private struct ToolOptions: View {
                     hint("이미지를 클릭해 색을 추출합니다.")
                 }
             case .crop:
+                CropRatioBar(doc: doc)
                 if let r = state.cropRect {
                     Text("\(Int(r.width)) × \(Int(r.height)) px").font(.system(size: 11).monospacedDigit())
                 }
@@ -130,7 +131,7 @@ private struct ToolOptions: View {
                     Button("취소") { state.cropRect = nil }
                 }
                 .controlSize(.small)
-                hint("드래그해서 자를 영역을 선택합니다. 모든 레이어가 잘립니다.")
+                hint("비율을 고르거나 자유롭게 드래그해 자를 영역을 정합니다. 모든 레이어가 잘립니다.")
             }
         }
     }
@@ -239,6 +240,54 @@ private struct LayersPanel: View {
             Button("이미지 병합") { doc.flatten() }
             Divider()
             Button("삭제", role: .destructive) { doc.selectedLayerID = layer.id; doc.deleteLayer() }
+        }
+    }
+}
+
+/// Aspect-ratio presets for the crop tool.
+private struct CropRatioBar: View {
+    @EnvironmentObject var state: AppState
+    @ObservedObject var doc: PhotoDocument
+
+    // label, width÷height (0 = free, -1 = original image ratio)
+    private let ratios: [(String, Double)] = [
+        ("자유", 0), ("원본", -1), ("1:1", 1), ("4:5", 0.8), ("5:4", 1.25),
+        ("3:2", 1.5), ("2:3", 2.0 / 3), ("16:9", 16.0 / 9), ("9:16", 9.0 / 16),
+    ]
+
+    private func resolved(_ r: Double) -> Double {
+        if r == -1 { return doc.canvasSize.height > 0 ? doc.canvasSize.width / doc.canvasSize.height : 1 }
+        return r
+    }
+
+    private func isSelected(_ r: Double) -> Bool {
+        if r == 0 { return state.cropAspect == 0 }
+        return abs(state.cropAspect - resolved(r)) < 1e-4
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text("비율").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text2)
+                Spacer()
+                Button {
+                    if state.cropAspect > 0 { state.applyCropAspect(1 / state.cropAspect) }
+                } label: { Image(systemName: "arrow.left.arrow.right") }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+                .disabled(state.cropAspect == 0)
+                .help("가로·세로 비율 뒤집기")
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 5) {
+                    ForEach(ratios, id: \.0) { item in
+                        Chip(title: item.0, selected: isSelected(item.1)) {
+                            state.applyCropAspect(item.1 == 0 ? 0 : resolved(item.1))
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
         }
     }
 }

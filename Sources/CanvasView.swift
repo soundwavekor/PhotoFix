@@ -140,8 +140,7 @@ struct CanvasView: View {
                     doc.scheduleRender()
                 case .crop:
                     let a = lay.toImage(v.startLocation), b = lay.toImage(v.location)
-                    let r = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
-                    state.cropRect = r.intersection(CGRect(origin: .zero, size: doc.canvasSize))
+                    state.cropRect = CropMath.dragRect(start: a, current: b, ratio: state.cropAspect, canvas: doc.canvasSize)
                 case .eyedropper:
                     if let c = doc.sampleColor(at: lay.toImage(v.location)) { state.brushColor = Color(nsColor: c) }
                 case .text:

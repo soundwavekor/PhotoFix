@@ -35,6 +35,7 @@ final class T {
         testLocalMasks()
         testColorGrade()
         testCurves()
+        testCropMath()
 
         print("")
         if T.failures == 0 {
@@ -284,5 +285,30 @@ final class T {
         var redUp = DevelopSettings(); redUp.curveR = [CurvePt(x: 0, y: 0.2), CurvePt(x: 1, y: 1)]
         let r = rgb(0.5, redUp)
         T.ok(r.0 > r.1 + 10 && abs(r.1 - r.2) <= 2, "R 곡선은 R만 올림 (R\(r.0) > G\(r.1)=B\(r.2))")
+    }
+
+    // MARK: Crop geometry
+
+    static func testCropMath() {
+        T.section("자르기 비율")
+        // 가로 긴 캔버스에 1:1 → 세로(높이)에 맞춘 정사각형, 가로 중앙
+        let sq = CropMath.centered(ratio: 1, canvas: CGSize(width: 200, height: 100))
+        T.near(sq.width, 100, 0.01, "1:1 폭=높이")
+        T.near(sq.height, 100, 0.01, "1:1 높이")
+        T.near(sq.minX, 50, 0.01, "가로 중앙 정렬")
+        T.near(sq.minY, 0, 0.01, "세로 꽉 참")
+        // 16:9 는 캔버스보다 더 납작 → 폭에 맞춤
+        let wide = CropMath.centered(ratio: 16.0 / 9, canvas: CGSize(width: 200, height: 200))
+        T.near(wide.width, 200, 0.01, "16:9 폭 꽉 참")
+        T.near(wide.height, 200 * 9 / 16, 0.5, "16:9 높이 비율")
+        // 비율 고정 드래그: 결과가 정확히 그 비율
+        let d = CropMath.dragRect(start: CGPoint(x: 10, y: 10), current: CGPoint(x: 90, y: 30), ratio: 2, canvas: CGSize(width: 200, height: 200))
+        T.ok(d.width > 0 && abs(d.width / d.height - 2) < 0.02, "드래그가 2:1 비율 유지 (\(Int(d.width))×\(Int(d.height)))")
+        // 자유 비율은 드래그 사각형 그대로
+        let free = CropMath.dragRect(start: CGPoint(x: 10, y: 20), current: CGPoint(x: 60, y: 90), ratio: 0, canvas: CGSize(width: 200, height: 200))
+        T.ok(abs(free.width - 50) < 0.01 && abs(free.height - 70) < 0.01, "자유 비율은 드래그 그대로")
+        // 캔버스 밖으로 안 나감
+        let clip = CropMath.dragRect(start: CGPoint(x: 150, y: 150), current: CGPoint(x: 400, y: 400), ratio: 1, canvas: CGSize(width: 200, height: 200))
+        T.ok(clip.maxX <= 200.01 && clip.maxY <= 200.01, "캔버스 경계 안에 유지")
     }
 }
