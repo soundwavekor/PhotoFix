@@ -234,6 +234,21 @@ final class AppState: ObservableObject {
         if docs != nil { saveCatalog() }
     }
 
+    /// Copies develop settings onto a list of photos (each keeps its own undo). Pure/testable.
+    @discardableResult
+    static func applyDevelop(_ settings: DevelopSettings, to docs: [PhotoDocument]) -> Int {
+        for d in docs { d.checkpoint(); d.develop = settings }
+        return docs.count
+    }
+
+    /// Copies one photo's develop settings onto every other currently-visible photo (batch edit).
+    @discardableResult
+    func applyDevelopToVisible(from source: PhotoDocument) -> Int {
+        let n = AppState.applyDevelop(source.develop, to: visiblePhotos.filter { $0.id != source.id })
+        scheduleSave()
+        return n
+    }
+
     func saveUserPreset(named name: String) {
         guard let doc = current else { return }
         userPresets.append(Preset(name: name.isEmpty ? "내 스타일 \(userPresets.count + 1)" : name, settings: doc.develop))

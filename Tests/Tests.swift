@@ -36,6 +36,7 @@ final class T {
         testColorGrade()
         testCurves()
         testCropMath()
+        testBatchApply()
 
         print("")
         if T.failures == 0 {
@@ -310,5 +311,22 @@ final class T {
         // 캔버스 밖으로 안 나감
         let clip = CropMath.dragRect(start: CGPoint(x: 150, y: 150), current: CGPoint(x: 400, y: 400), ratio: 1, canvas: CGSize(width: 200, height: 200))
         T.ok(clip.maxX <= 200.01 && clip.maxY <= 200.01, "캔버스 경계 안에 유지")
+    }
+
+    // MARK: Batch apply
+
+    static func testBatchApply() {
+        T.section("일괄 보정 적용")
+        func doc() -> PhotoDocument { PhotoDocument(name: "t", size: CGSize(width: 10, height: 10), background: CGColor(gray: 1, alpha: 1)) }
+        let a = doc(), b = doc(), c = doc()
+        var s = DevelopSettings(); s.contrast = 33; s.lut = "velvia"; s.gradeHighH = 30; s.gradeHighS = 50
+        let n = AppState.applyDevelop(s, to: [a, b, c])
+        T.ok(n == 3, "3장에 적용 반환값")
+        T.ok(a.develop.contrast == 33 && b.develop.lut == "velvia" && c.develop.gradeHighS == 50, "모든 사진에 보정 복사")
+        // 각 사진 되돌리기 가능
+        T.ok(a.canUndo && b.canUndo, "적용 후 되돌리기 가능")
+        a.undo()
+        T.ok(a.develop.contrast == 0, "되돌리면 원복")
+        T.ok(b.develop.contrast == 33, "다른 사진은 영향 없음")
     }
 }

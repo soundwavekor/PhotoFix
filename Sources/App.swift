@@ -58,6 +58,11 @@ struct AppCommands: Commands {
             Divider()
             Button("자동 톤") { state.current?.autoTone() }.keyboardShortcut("u", modifiers: [.command, .shift])
             Button("보정 처음으로") { state.current?.checkpoint(); state.current?.develop = DevelopSettings() }
+            Divider()
+            Button("이 보정을 보이는 사진 전체에 적용") {
+                if let c = state.current { state.applyDevelopToVisible(from: c) }
+            }
+            .disabled(state.current == nil || state.visiblePhotos.count < 2)
         }
         CommandMenu("레이어") {
             Button("새 레이어") { state.current?.addLayer() }.keyboardShortcut("n", modifiers: [.command, .shift])

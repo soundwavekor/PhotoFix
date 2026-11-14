@@ -279,6 +279,8 @@ struct DevelopPanel: View {
     @State private var band = 0
     @State private var newStyleName = ""
     @State private var activeMask: UUID?
+    @State private var confirmBatch = false
+    @State private var batchResult: String?
 
     private var category: AdjustCategory { AdjustCategory(rawValue: categoryRaw) ?? .light }
     /// `developSimple` == true shows only the essential sliders, with explanations.
@@ -691,11 +693,31 @@ struct DevelopPanel: View {
             }
             .disabled(doc.develop.isDefault)
             Spacer()
+            IconButton(symbol: "square.stack.3d.up", help: "이 보정을 보이는 사진 전체에 적용",
+                       disabled: state.visiblePhotos.count < 2) { confirmBatch = true }
             IconButton(symbol: "doc.on.doc", help: "보정 값 복사 (⇧⌘C)") { state.copySettings() }
             IconButton(symbol: "doc.on.clipboard", help: "보정 값 붙여넣기 (⇧⌘V)", disabled: state.clipboard == nil) { state.pasteSettings() }
         }
         .controlSize(.small)
         .padding(.horizontal, 4)
+        .confirmationDialog("이 보정을 지금 보이는 \(state.visiblePhotos.count)장에 모두 적용할까요?",
+                            isPresented: $confirmBatch, titleVisibility: .visible) {
+            Button("전체에 적용 (\(max(0, state.visiblePhotos.count - 1))장)") {
+                let n = state.applyDevelopToVisible(from: doc)
+                batchResult = "\(n)장에 보정을 적용했습니다."
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("각 사진은 따로 되돌리기(⌘Z)할 수 있습니다.")
+        }
+        .overlay(alignment: .bottom) {
+            if let batchResult {
+                Text(batchResult).font(.system(size: 11)).foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Capsule().fill(.regularMaterial))
+                    .task { try? await Task.sleep(nanoseconds: 2_200_000_000); self.batchResult = nil }
+            }
+        }
     }
 
     // MARK: Helpers
